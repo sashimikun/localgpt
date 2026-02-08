@@ -4,13 +4,13 @@ This guide explains how to use LocalGPT to analyze large datasets (e.g., 30k row
 
 ## The Challenge
 
-Large datasets (30k rows) are too big to fit into the context window of most LLMs. Attempting to paste the entire file into a chat will fail or be truncated.
+Large datasets (30k rows) are too big to fit into the context window of most LLMs. Attempting to paste the entire file into a chat will fail or be truncated. Additionally, long-running processes can be interrupted or hit API limits.
 
-## The Solution: Sampling & Automation
+## The Solution: Robust, Incremental Processing
 
 LocalGPT uses a "Skill" to guide this process. The strategy is:
 1.  **Sample**: Analyze a small subset (e.g., 50-100 rows) to identify patterns and categories.
-2.  **Automate**: Generate a Python script to process the entire dataset based on those categories.
+2.  **Automate**: Generate a Python script that processes the dataset incrementally (batch by batch) and saves progress.
 
 ## Setup
 
@@ -49,12 +49,14 @@ LocalGPT will read the sample and propose categories, for example:
 You can refine these categories:
 > "Add a category for 'Performance Issues' and rename 'UX Issues' to 'Usability'."
 
-### 4. Generate Classification Script
-Once categories are set, LocalGPT will write a Python script (e.g., `classify_feedback.py`). This script will:
-- Read your full dataset.
-- Categorize each entry using keyword matching or advanced logic.
-- Generate a summary report.
-- (Optional) Save the categorized data to a new file.
+### 4. Generate Robust Script
+Once categories are set, LocalGPT will write a Python script (e.g., `classify_feedback.py`) designed for large datasets. This script will:
+- Read your input file.
+- Check for an existing output file (checkpoint).
+- **Resume** processing from where it left off (skipping already categorized rows).
+- Process rows in **batches** (e.g., 100 at a time).
+- Save results to the output file after each batch.
+- Print progress updates.
 
 ### 5. Run and Review
 LocalGPT will run the script for you (or ask you to run it).
@@ -62,9 +64,14 @@ LocalGPT will run the script for you (or ask you to run it).
 python3 classify_feedback.py
 ```
 
+If the script stops (e.g., due to a crash or user interruption), simply run it again. It will automatically detect the checkpoint and resume.
+
 The output will be a summary like:
 ```
-Total Rows: 30,000
+Resuming from row 12,400...
+Processed batch 125/300 (Total: 12,500 rows)...
+...
+Final Summary (30,000 rows):
 ------------------
 Bug Reports: 12,450 (41.5%)
 Feature Requests: 8,200 (27.3%)
@@ -73,13 +80,18 @@ Performance: 3,000 (10.0%)
 Uncategorized: 1,250 (4.2%)
 ```
 
-## Advanced: Using LLM APIs for Classification
+## Advanced: Continuous Monitoring
 
-For higher accuracy, you can ask LocalGPT to write a script that calls an LLM API (like OpenAI or Anthropic) for each row.
-*Note: This will incur costs and take longer.*
+To handle new feedback continuously ("constantly"), you can run the generated script periodically (e.g., via cron) or in a loop. Because the script supports incremental processing, it will only process new rows added to the input file.
 
-> "Modify the script to use the OpenAI API to classify each row. I have my API key in the environment."
+Example loop:
+```bash
+while true; do
+  python3 classify_feedback.py
+  sleep 3600  # Run every hour
+done
+```
 
 ## Conclusion
 
-By combining LocalGPT's reasoning with Python's processing power, you can efficiently analyze massive datasets without hitting context limits.
+By combining LocalGPT's reasoning with robust Python scripting, you can efficiently and reliably analyze massive datasets without hitting context limits or losing progress.
