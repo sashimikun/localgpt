@@ -563,11 +563,19 @@ impl MemoryGetTool {
     }
 
     fn resolve_path(&self, path: &str) -> PathBuf {
-        // Handle paths relative to workspace
-        if path.starts_with("memory/") || path == "MEMORY.md" || path == "HEARTBEAT.md" {
-            self.workspace.join(path)
+        let expanded = shellexpand::tilde(path).to_string();
+        let p = PathBuf::from(&expanded);
+
+        if p.is_absolute() {
+            p
         } else {
-            PathBuf::from(shellexpand::tilde(path).to_string())
+            // Check if it's in workspace
+            let workspace_p = self.workspace.join(path);
+            if workspace_p.exists() {
+                workspace_p
+            } else {
+                p
+            }
         }
     }
 }
@@ -711,20 +719,37 @@ impl Tool for WebFetchTool {
             .await?;
 
         let status = response.status();
+        let content_type = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_string();
+
         let body = response.text().await?;
 
+        let content = convert_to_text(&body, &content_type);
+
         // Truncate if too long
-        let truncated = if body.len() > self.max_bytes {
+        let truncated = if content.len() > self.max_bytes {
             format!(
                 "{}...\n\n[Truncated, {} bytes total]",
-                &body[..self.max_bytes],
-                body.len()
+                &content[..self.max_bytes],
+                content.len()
             )
         } else {
-            body
+            content
         };
 
         Ok(format!("Status: {}\n\n{}", status, truncated))
+    }
+}
+
+fn convert_to_text(body: &str, content_type: &str) -> String {
+    if content_type.contains("text/html") {
+        html2text::from_read(body.as_bytes(), 120).unwrap_or_else(|_| body.to_string())
+    } else {
+        body.to_string()
     }
 }
 
@@ -755,5 +780,49 @@ pub fn extract_tool_detail(tool_name: &str, arguments: &str) -> Option<String> {
             .and_then(|v| v.as_str())
             .map(|s| s.to_string()),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    #[tokio::test]
+    async fn test_memory_get_tool_resolve_path() {
+        let temp_dir = tempdir().unwrap();
+        let workspace_path = temp_dir.path().to_path_buf();
+        let tool = MemoryGetTool::new(workspace_path.clone());
+
+        // Create a file in knowledge/
+        let knowledge_dir = workspace_path.join("knowledge");
+        fs::create_dir(&knowledge_dir).unwrap();
+        let file_path = knowledge_dir.join("test.md");
+        fs::write(&file_path, "content").unwrap();
+
+        // Test accessing it with relative path
+        let args = json!({
+            "path": "knowledge/test.md"
+        });
+
+        // This should now succeed
+        let result = tool.execute(&args.to_string()).await.unwrap();
+
+        assert!(result.contains("content"), "Expected content but got: {}", result);
+    }
+
+    #[test]
+    fn test_convert_to_text() {
+        let html = "<html><body><h1>Hello</h1><p>World</p></body></html>";
+        let text = convert_to_text(html, "text/html; charset=utf-8");
+        assert!(text.contains("Hello"));
+        assert!(text.contains("World"));
+        // html2text converts h1 to # Hello and usually keeps structure.
+        // We just check that tags are gone.
+        assert!(!text.contains("<html>"));
+
+        let plain = "Hello World";
+        let text = convert_to_text(plain, "text/plain");
+        assert_eq!(text, plain);
     }
 }
