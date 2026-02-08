@@ -54,6 +54,12 @@ LocalGPT uses plain markdown files as its memory:
 
 Files are indexed with SQLite FTS5 for fast keyword search, and sqlite-vec for semantic search with local embeddings 
 
+## Skills & Guides
+
+LocalGPT supports skills (`SKILL.md`) to extend its capabilities.
+
+- **[Feedback Analysis](docs/FEEDBACK_ANALYSIS.md)**: A guide and skill for analyzing large datasets (30k+ rows) and categorizing them into tasks.
+
 ## Configuration
 
 Stored at `~/.localgpt/config.toml`:
