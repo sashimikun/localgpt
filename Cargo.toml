@@ -87,6 +87,7 @@ eframe = { version = "0.30", default-features = false, features = [
     "glow",
     "persistence",
 ] }
+html2text = "0.16.7"
 
 # Unix daemonization (optional, only for daemon mode)
 [target.'cfg(unix)'.dependencies]
